@@ -1,45 +1,21 @@
-<#
-.SYNOPSIS
-    Automates Active Directory user provisioning from CSV with RBAC group assignment.
-.DESCRIPTION
-    Reads HR onboarding CSV, creates AD accounts in department OUs, enforces password change at logon,
-    and assigns security groups based on job role.
-#>
+# Active Directory Automation & Security Hardening Lab
 
-Import-Module ActiveDirectory
+## Overview
+Simulated enterprise Windows Server 2019/2022 Active Directory environment featuring automated identity lifecycle management, DNS/DHCP high availability, NTFS RBAC file shares, and GPO security hardening.
 
-$Users = Import-Csv -Path "..\sample-data\new_hires.csv"
-$Domain = "corp.fernandezlab.local"
+## Architecture & Services
+- **Domain Controller:** Windows Server 2022 (`DC01.corp.fernandezlab.local`)
+- **Services:** Active Directory Domain Services (AD DS), DNS, DHCP (failover scope), File Server Resource Manager (FSRM)
+- **Clients:** Windows 11 Enterprise workstations
 
-foreach ($User in $Users) {
-    $Username = ($User.FirstName.Substring(0,1) + $User.LastName).ToLower()
-    $UPN = "$Username@$Domain"
-    $OU = "OU=$($User.Department),OU=CorpUsers,DC=corp,DC=fernandezlab,DC=local"
-    $Password = ConvertTo-SecureString $User.TempPassword -AsPlainText -Force
-
-    if (Get-ADUser -Filter "SamAccountName -eq '$Username'") {
-        Write-Warning "User $Username already exists. Skipping."
-        continue
-    }
-
-    try {
-        New-ADUser `
-            -Name "$($User.FirstName) $($User.LastName)" `
-            -GivenName $User.FirstName `
-            -Surname $User.LastName `
-            -SamAccountName $Username `
-            -UserPrincipalName $UPN `
-            -Department $User.Department `
-            -Title $User.Title `
-            -Path $OU `
-            -AccountPassword $Password `
-            -ChangePasswordAtLogon $true `
-            -Enabled $true
-
-        Add-ADGroupMember -Identity "GRP_$($User.Department)_Standard" -Members $Username
-        Write-Output "[SUCCESS] Provisioned $Username in $OU"
-    }
-    catch {
-        Write-Error "[ERROR] Failed to provision $Username : $_"
-    }
-}
+## Key Implementations
+1. **Identity Lifecycle Automation (PowerShell):**
+   - Automated bulk onboarding via CSV (`scripts/Bulk-User-Provisioning.ps1`) with automatic OU placement and RBAC security group assignment.
+   - Automated offboarding script that disables accounts, revokes group memberships, moves objects to a `Disabled_Users` OU, and logs audit events.
+2. **File Server & Access Control:**
+   - Configured departmental network shares using the **AGDLP** (Accounts -> Global Groups -> Domain Local Groups -> Permissions) methodology.
+   - Enforced NTFS permissions and FSRM storage quotas (5GB hard limit per user).
+3. **Security Hardening via Group Policy (GPO):**
+   - Enforced 14-character minimum password policy and account lockout thresholds (5 invalid attempts / 30-min lockout).
+   - Disabled SMBv1, NTLMv1, and LLMNR to mitigate credential relay and pass-the-hash attacks.
+   - Enabled PowerShell Script Block Logging and Command Line Process Auditing.
